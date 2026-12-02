@@ -107,7 +107,7 @@ def get_cli_run_context():
     args.out_dir = str(Path(args.out_dir).expanduser().resolve()) if args.out_dir else str(Path(".").expanduser().resolve())
     ui_dir = os.path.dirname(os.path.abspath(__file__))
     qc_config_path = os.path.join(ui_dir, args.qc_json)
-    participants_df = pd.read_csv(args.participant_list, delimiter="\t")
+    participants_df = pd.read_csv(args.participant_list, delimiter="\t", dtype=str, keep_default_na=False)
     if args.session_list is None and "session_id" not in participants_df.columns:
         print(
             "QC-Studio: cannot tell which sessions to QC. Pass --session_list ses-01,ses-02,... "
