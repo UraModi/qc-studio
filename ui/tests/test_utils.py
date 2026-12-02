@@ -223,7 +223,8 @@ class TestParseSessionList:
     def test_normalizes_and_dedupes_in_order(self):
         from utils.cohort import parse_session_list
 
-        assert parse_session_list("02, ses-01,2,ses-01") == ["ses-02", "ses-01"]
+        # Labels are kept as written (no zero-padding), so "2" and "02" are distinct.
+        assert parse_session_list("02, ses-01,ses-02,2,ses-01") == ["ses-02", "ses-01", "ses-2"]
 
 
 class TestLoadMontageData:
