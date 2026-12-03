@@ -129,9 +129,14 @@ def _validate_aggregate(how: str, where: str) -> str:
 
 
 def _parse_facet_rules(facets: dict, target_type: str) -> list[FacetRule]:
+    if not isinstance(facets, dict):
+        raise MappingError("'facets' must be an object")
     unknown = set(facets) - set(FACET_BLOCKS)
     if unknown:
         raise MappingError(f"Unknown facet block(s): {sorted(unknown)}; expected {list(FACET_BLOCKS)}")
+    for block in FACET_BLOCKS:
+        if not isinstance(facets.get(block, {}), dict):
+            raise MappingError(f"facets['{block}'] must be an object")
 
     rules: list[FacetRule] = []
     for src, tgt in facets.get("one_to_one", {}).items():
@@ -373,10 +378,11 @@ def _matches_source(df: pd.DataFrame, mapping: Mapping) -> pd.Series:
 
 def transform(df: pd.DataFrame, mapping: Mapping, passthrough_unmapped_values: bool = False) -> tuple[pd.DataFrame, Report]:
     report = Report(rows_in=len(df))
-    df = df.drop_duplicates(subset=DEDUP_KEYS, keep="last")
 
     mask = _matches_source(df, mapping)
-    df_source, df_other = df[mask], df[~mask]
+    # Deduplicate only the task being transformed; rows from other tasks are copied through as read.
+    df_source = df[mask].drop_duplicates(subset=DEDUP_KEYS, keep="last")
+    df_other = df[~mask]
     report.passthrough_rows = len(df_other)
 
     rows = []

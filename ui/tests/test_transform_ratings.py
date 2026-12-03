@@ -68,6 +68,11 @@ class TestLoadMapping:
         with pytest.raises(tr.MappingError, match=f"'{block}' must be an object"):
             _mapping(tmp_path, {block: value})
 
+    @pytest.mark.parametrize("facets", [["x"], "one_to_one", {"one_to_one": ["a", "X"]}, {"many_to_one": "X"}])
+    def test_non_object_facets_rejected(self, tmp_path, facets):
+        with pytest.raises(tr.MappingError, match="must be an object"):
+            _mapping(tmp_path, {"facets": facets})
+
     def test_single_requires_final_qc_rule(self, tmp_path):
         with pytest.raises(tr.MappingError, match="single"):
             _mapping(tmp_path, {"target": {"qc_task": "new", "type": "single"}, "facets": {"one_to_one": {"a": "X"}}})
@@ -130,6 +135,18 @@ class TestTransform:
         other = out[out["qc_task"] == "other"].iloc[0]
         assert other["final_qc"] == "PASS" and other["pipeline"] == "fsqc"
         assert report.records == 1 and report.passthrough_rows == 1
+
+    def test_only_source_task_is_deduplicated(self, tmp_path):
+        old_first = _multi("old", {"a": "FAIL"})
+        old_last = _multi("old", {"a": "PASS"})
+        other_dupes = [_row("other", final_qc="PASS", notes="first"), _row("other", final_qc="PASS", notes="second")]
+        df = pd.DataFrame(old_first + old_last + other_dupes)
+
+        out, report = tr.transform(df, _mapping(tmp_path, {}))
+
+        assert _ratings(out) == {"a": "PASS"}  # last duplicate of the source task wins
+        assert list(out.loc[out["qc_task"] == "other", "notes"]) == ["first", "second"]
+        assert report.passthrough_rows == 2
 
     def test_facet_blocks(self, tmp_path):
         df = pd.DataFrame(_multi("old", {"a": "PASS", "b": "FAIL", "c": "PASS", "d": "PASS", "e": "UNCERTAIN"}))
