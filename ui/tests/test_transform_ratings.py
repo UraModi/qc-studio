@@ -62,6 +62,12 @@ class TestLoadMapping:
         with pytest.raises(tr.MappingError, match="unknown aggregate"):
             _mapping(tmp_path, {"facets": {"many_to_one": {"X": {"from": ["a", "b"], "aggregate": "worst"}}}})
 
+    @pytest.mark.parametrize("block", ["source", "target"])
+    @pytest.mark.parametrize("value", ["fsqc", ["x"], 1])
+    def test_non_object_source_or_target_rejected(self, tmp_path, block, value):
+        with pytest.raises(tr.MappingError, match=f"'{block}' must be an object"):
+            _mapping(tmp_path, {block: value})
+
     def test_single_requires_final_qc_rule(self, tmp_path):
         with pytest.raises(tr.MappingError, match="single"):
             _mapping(tmp_path, {"target": {"qc_task": "new", "type": "single"}, "facets": {"one_to_one": {"a": "X"}}})

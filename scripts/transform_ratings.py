@@ -177,6 +177,9 @@ def load_mapping(path) -> Mapping:
 
     source = raw.get("source") or {}
     target = raw.get("target") or {}
+    for name, block in (("source", source), ("target", target)):
+        if not isinstance(block, dict):
+            raise MappingError(f"'{name}' must be an object")
     if not source.get("qc_task"):
         raise MappingError("'source.qc_task' is required")
     if not target.get("qc_task"):

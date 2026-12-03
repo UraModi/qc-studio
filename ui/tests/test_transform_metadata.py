@@ -114,6 +114,29 @@ class TestValidateTargets:
         }
 
 
+class TestSampleMapping:
+    """The sample mapping shipped in scripts/ must work on files written by the current UI."""
+
+    SAMPLE = Path(__file__).resolve().parents[2] / "scripts" / "sample_metadata_transform.json"
+
+    def test_sample_targets_are_valid(self):
+        tm.validate_targets(tm.load_mapping(self.SAMPLE))
+
+    def test_sample_covers_every_current_ui_value(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        import constants
+
+        mapping = tm.load_mapping(self.SAMPLE)
+        ui_values = {
+            "rater_experience": constants.EXPERIENCE_LEVELS,
+            "rater_fatigue": constants.FATIGUE_LEVELS,
+            "rater_screen_size": constants.SCREEN_SIZES,
+        }
+        for column, values in ui_values.items():
+            missing = [v for v in values if mapping.columns[column].get(v) != v]
+            assert not missing, f"{column}: {missing} not mapped to themselves"
+
+
 class TestTransform:
     def test_remaps_values_and_keeps_layout(self, tmp_path):
         df = _df([_row(pid="sub-01"), _row(pid="sub-02")])
