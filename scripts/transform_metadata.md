@@ -58,7 +58,7 @@ python scripts/transform_metadata.py \
 ## Checks
 
 - **Mapped targets.** Every target value in `columns` must be in that column's allowed list, unless you pass `--skip-allowed-check`.
-- **Re-runs.** A value that is already one of the column's target values is left as it is, so running the same mapping twice is safe.
+- **Re-runs.** A value that is already one of the column's target values is left as it is, so running the same mapping twice is safe. To keep it that way, a mapping where a target value is itself mapped to a different value (e.g. `{"A": "B", "B": "C"}`, or a swap `{"A": "B", "B": "A"}`) is rejected. Mapping a target to itself (`"B": "B"`) is fine.
 - **Unmapped values.** Any other non-blank value with no entry in the map is an error. With `--passthrough-unmapped-values` it is kept as it is, and a warning is printed.
 - **Leftover values.** If any matched row still has a non-blank value outside the allowed lists after the transform, a warning is printed. This includes columns you didn't map.
 - **No matching rows.** If no rows match `filter`, the script fails.

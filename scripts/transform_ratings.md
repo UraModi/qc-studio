@@ -50,7 +50,7 @@ python scripts/transform_ratings.py \
 | `target.qc_task` | Required. The new task name. |
 | `target.pipeline` | Optional. The new pipeline name. If omitted, the pipeline stays the same. |
 | `target.type` | `multi` (default; one row per facet) or `single` (one row, `final_qc` only). |
-| `scale` | Optional. Maps each source value to a target value. Many-to-one is allowed. One-to-many (a list as the value) is rejected. It is applied before facets are aggregated. |
+| `scale` | Optional. Maps each source value to a target value. Many-to-one is allowed. One-to-many (a list as the value) is rejected. It is applied before facets are aggregated. When source and target are the same task, a target value may not be mapped to a different value (e.g. `{"A": "B", "B": "C"}`), because running the mapping again would change it a second time. |
 | `facets` | Optional. If omitted, facet names are kept as they are, which is useful for renaming a task or changing only the scale. |
 | `unmapped_facets` | `drop` (default) or `keep`: what happens to source facets that no block references. |
 

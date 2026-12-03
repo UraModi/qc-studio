@@ -89,6 +89,29 @@ class TestLoadMapping:
         with pytest.raises(tm.MappingError, match=match):
             _mapping(tmp_path, data)
 
+    @pytest.mark.parametrize(
+        "values",
+        [
+            {"Beginner": "Intermediate (1-5 years)", "Intermediate (1-5 years)": "Expert (>5 years)"},
+            {"Beginner (< 1 year)": "Expert (>5 years)", "Expert (>5 years)": "Beginner (< 1 year)"},
+        ],
+        ids=["chain", "swap"],
+    )
+    def test_chained_values_rejected(self, tmp_path, values):
+        with pytest.raises(tm.MappingError, match="both a target value and mapped to"):
+            _mapping(tmp_path, {"columns": {"rater_experience": values}})
+
+    def test_identity_entries_allowed(self, tmp_path):
+        values = {"Expert": "Expert (>5 years)", "Expert (>5 years)": "Expert (>5 years)"}
+        assert _mapping(tmp_path, {"columns": {"rater_experience": values}}).columns["rater_experience"] == values
+
+    def test_rerun_with_sample_mapping_changes_nothing(self):
+        mapping = tm.load_mapping(TestSampleMapping.SAMPLE)
+        df = _df([_row(exp="Expert", fatigue="Not tired", size="24", pipeline="fmriprep", task="anat_wf_qc")])
+        once, _ = tm.transform(df, mapping)
+        twice, _ = tm.transform(once, mapping)
+        pd.testing.assert_frame_equal(once, twice)
+
 
 class TestValidateTargets:
     def test_target_not_allowed_raises(self, tmp_path):

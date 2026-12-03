@@ -90,6 +90,31 @@ class TestLoadMapping:
         with pytest.raises(tr.MappingError, match=f"{where}.*must be a non-empty string"):
             _mapping(tmp_path, data)
 
+    CHAINED_SCALE = {"QUESTIONABLE": "UNCERTAIN", "UNCERTAIN": "FAIL", "FAIL": "FAIL", "PASS": "PASS"}
+
+    @pytest.mark.parametrize(
+        "source, target",
+        [
+            ({"qc_task": "t"}, {"qc_task": "t"}),
+            ({"qc_task": "t", "pipeline": "p"}, {"qc_task": "t"}),
+            ({"qc_task": "t", "pipeline": "p"}, {"qc_task": "t", "pipeline": "p"}),
+            ({"qc_task": "t"}, {"qc_task": "t", "pipeline": "p"}),
+        ],
+    )
+    def test_chained_scale_rejected_when_writing_back_to_source_task(self, tmp_path, source, target):
+        with pytest.raises(tr.MappingError, match="both a target value and mapped to"):
+            _mapping(tmp_path, {"source": source, "target": target, "scale": self.CHAINED_SCALE})
+
+    @pytest.mark.parametrize(
+        "source, target",
+        [
+            ({"qc_task": "old"}, {"qc_task": "new"}),
+            ({"qc_task": "t", "pipeline": "p1"}, {"qc_task": "t", "pipeline": "p2"}),
+        ],
+    )
+    def test_chained_scale_allowed_across_tasks(self, tmp_path, source, target):
+        assert _mapping(tmp_path, {"source": source, "target": target, "scale": self.CHAINED_SCALE}).scale == self.CHAINED_SCALE
+
     def test_pipeline_may_be_omitted_or_null(self, tmp_path):
         m = _mapping(tmp_path, {"source": {"qc_task": "old", "pipeline": None}, "target": {"qc_task": "new"}})
         assert m.source_pipeline is None and m.target_pipeline is None

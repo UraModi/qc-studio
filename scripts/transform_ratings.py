@@ -127,6 +127,20 @@ def _require_str(value, where: str) -> str:
     return value
 
 
+def _reject_chained_scale(scale: dict[str, str]) -> None:
+    """Raise if a scale target is itself mapped to a different value.
+
+    Only checked when the output is written back to the source task: there,
+    ``{"A": "B", "B": "C"}`` turns A into B on one run and into C on the next.
+    """
+    for value in sorted(set(scale.values())):
+        if value in scale and scale[value] != value:
+            raise MappingError(
+                f"scale: '{value}' is both a target value and mapped to '{scale[value]}'; "
+                "since source and target are the same task, running the mapping again would change it a second time"
+            )
+
+
 def _validate_aggregate(how: str, where: str) -> str:
     _require_str(how, f"{where}: 'aggregate'")
     if how in ("majority", "first"):
@@ -214,6 +228,11 @@ def load_mapping(path) -> Mapping:
         for k, v in scale.items():
             if not isinstance(v, str):
                 raise MappingError(f"scale['{k}'] must map to a single value (one-to-many is ambiguous), got {v!r}")
+        # A re-run only sees the output again when it is written back to the source task.
+        same_task = source["qc_task"] == target["qc_task"]
+        same_pipeline = source.get("pipeline") is None or target.get("pipeline") in (None, source.get("pipeline"))
+        if same_task and same_pipeline:
+            _reject_chained_scale(scale)
 
     facets = raw.get("facets")
     rules = _parse_facet_rules(facets, target_type) if facets else None

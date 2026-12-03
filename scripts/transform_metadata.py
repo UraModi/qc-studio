@@ -78,6 +78,21 @@ class Report:
 # ---------------------------------------------------------------------------
 
 
+def _reject_chained_values(values: dict[str, str], where: str) -> None:
+    """Raise if a target value is itself mapped to a different value.
+
+    With ``{"A": "B", "B": "C"}`` a first run turns A into B, and a second run
+    turns that B into C. Rejecting such chains keeps re-runs from changing data.
+    """
+    targets = set(values.values())
+    for value in sorted(targets):
+        if value in values and values[value] != value:
+            raise MappingError(
+                f"{where}: '{value}' is both a target value and mapped to '{values[value]}'; "
+                "running the mapping again would change it a second time"
+            )
+
+
 def load_mapping(path) -> Mapping:
     with open(path) as f:
         raw = json.load(f)
@@ -109,6 +124,7 @@ def load_mapping(path) -> Mapping:
         for k, v in values.items():
             if not isinstance(v, str):
                 raise MappingError(f"columns['{col}']['{k}'] must map to a single string value, got {v!r}")
+        _reject_chained_values(values, f"columns['{col}']")
 
     allowed = {c: list(v) for c, v in ALLOWED_VALUES.items()}
     overrides = raw.get("allowed") or {}
