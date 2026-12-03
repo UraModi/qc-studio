@@ -120,7 +120,15 @@ class Report:
 # ---------------------------------------------------------------------------
 
 
+def _require_str(value, where: str) -> str:
+    """Return ``value`` if it is a non-empty string; otherwise raise MappingError."""
+    if not isinstance(value, str) or not value.strip():
+        raise MappingError(f"{where} must be a non-empty string, got {value!r}")
+    return value
+
+
 def _validate_aggregate(how: str, where: str) -> str:
+    _require_str(how, f"{where}: 'aggregate'")
     if how in ("majority", "first"):
         return how
     if how.startswith("any:") and how[4:].strip():
@@ -152,6 +160,8 @@ def _parse_facet_rules(facets: dict, target_type: str) -> list[FacetRule]:
     for tgt, spec in facets.get("many_to_one", {}).items():
         if not isinstance(spec, dict) or not isinstance(spec.get("from"), list) or not spec["from"]:
             raise MappingError(f"many_to_one['{tgt}'] must be an object with a non-empty 'from' list")
+        for src in spec["from"]:
+            _require_str(src, f"many_to_one['{tgt}'].from entry")
         how = _validate_aggregate(spec.get("aggregate", "majority"), f"many_to_one['{tgt}']")
         rules.append(FacetRule(target=tgt, sources=list(spec["from"]), aggregate=how, block="many_to_one"))
 
@@ -189,6 +199,10 @@ def load_mapping(path) -> Mapping:
         raise MappingError("'source.qc_task' is required")
     if not target.get("qc_task"):
         raise MappingError("'target.qc_task' is required")
+    for name, block in (("source", source), ("target", target)):
+        _require_str(block["qc_task"], f"'{name}.qc_task'")
+        if block.get("pipeline") is not None:
+            _require_str(block["pipeline"], f"'{name}.pipeline'")
     target_type = target.get("type", "multi")
     if target_type not in TARGET_TYPES:
         raise MappingError(f"'target.type' must be one of {TARGET_TYPES}, got '{target_type}'")

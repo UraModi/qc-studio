@@ -73,6 +73,27 @@ class TestLoadMapping:
         with pytest.raises(tr.MappingError, match="must be an object"):
             _mapping(tmp_path, {"facets": facets})
 
+    @pytest.mark.parametrize(
+        "data, where",
+        [
+            ({"facets": {"many_to_one": {"X": {"from": ["a", "b"], "aggregate": 1}}}}, "'aggregate'"),
+            ({"facets": {"many_to_one": {"X": {"from": ["a", "b"], "aggregate": ["first"]}}}}, "'aggregate'"),
+            ({"facets": {"many_to_one": {"X": {"from": [1, "b"]}}}}, r"from entry"),
+            ({"facets": {"many_to_one": {"X": {"from": ["a", " "]}}}}, r"from entry"),
+            ({"source": {"qc_task": 5}}, "'source.qc_task'"),
+            ({"target": {"qc_task": ["new"]}}, "'target.qc_task'"),
+            ({"source": {"qc_task": "old", "pipeline": ["x"]}}, "'source.pipeline'"),
+            ({"target": {"qc_task": "new", "pipeline": {"a": 1}}}, "'target.pipeline'"),
+        ],
+    )
+    def test_non_string_fields_rejected(self, tmp_path, data, where):
+        with pytest.raises(tr.MappingError, match=f"{where}.*must be a non-empty string"):
+            _mapping(tmp_path, data)
+
+    def test_pipeline_may_be_omitted_or_null(self, tmp_path):
+        m = _mapping(tmp_path, {"source": {"qc_task": "old", "pipeline": None}, "target": {"qc_task": "new"}})
+        assert m.source_pipeline is None and m.target_pipeline is None
+
     def test_single_requires_final_qc_rule(self, tmp_path):
         with pytest.raises(tr.MappingError, match="single"):
             _mapping(tmp_path, {"target": {"qc_task": "new", "type": "single"}, "facets": {"one_to_one": {"a": "X"}}})
