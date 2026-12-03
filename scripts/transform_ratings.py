@@ -88,6 +88,15 @@ class Mapping:
             return set()
         return {s for r in self.rules for s in r.sources}
 
+    def writes_back_to_source(self) -> bool:
+        """True when the output rows would match the source task again on a re-run."""
+        return _writes_back(self.source_task, self.source_pipeline, self.target_task, self.target_pipeline)
+
+
+def _writes_back(source_task, source_pipeline, target_task, target_pipeline) -> bool:
+    same_pipeline = source_pipeline is None or target_pipeline in (None, source_pipeline)
+    return source_task == target_task and same_pipeline
+
 
 @dataclass
 class Report:
@@ -229,9 +238,7 @@ def load_mapping(path) -> Mapping:
             if not isinstance(v, str):
                 raise MappingError(f"scale['{k}'] must map to a single value (one-to-many is ambiguous), got {v!r}")
         # A re-run only sees the output again when it is written back to the source task.
-        same_task = source["qc_task"] == target["qc_task"]
-        same_pipeline = source.get("pipeline") is None or target.get("pipeline") in (None, source.get("pipeline"))
-        if same_task and same_pipeline:
+        if _writes_back(source["qc_task"], source.get("pipeline"), target["qc_task"], target.get("pipeline")):
             _reject_chained_scale(scale)
 
     facets = raw.get("facets")
@@ -409,14 +416,45 @@ def _matches_source(df: pd.DataFrame, mapping: Mapping) -> pd.Series:
     return mask
 
 
+def _check_single_rater(df_source: pd.DataFrame) -> None:
+    """A qc_status file holds one rater; deduplication would otherwise drop other raters' rows."""
+    raters = sorted({r for r in df_source["rater_id"] if not _is_blank(r)})
+    if len(raters) > 1:
+        raise MappingError(f"Source rows come from several raters {raters}; a qc_status file must hold one rater. Split the file per rater first.")
+
+
+def _check_not_already_transformed(df_source: pd.DataFrame, mapping: Mapping) -> None:
+    """Refuse a same-task re-run when none of the mapping's source facets are present.
+
+    With source and target being the same task, the output of a first run is a
+    valid input for a second one. If the mapping renames facets, that second run
+    finds none of its source facets, drops the renamed ones and blanks every
+    rating, so this is treated as "already transformed".
+    """
+    sources = mapping.referenced_sources() - {ALL_FACETS}
+    if not sources:
+        return
+    facet_names = {f for f in df_source["facet"] if not _is_blank(f)}
+    present = facet_names | ({FINAL_QC} if (df_source["facet"].map(_is_blank)).any() else set())
+    if not sources & present:
+        raise MappingError(
+            f"None of the mapping's source facets {sorted(sources)} are in '{mapping.source_task}', which already has "
+            f"facets {sorted(facet_names)[:6]}{' ...' if len(facet_names) > 6 else ''}. Source and target are the same task, "
+            "so this file looks already transformed; no output written."
+        )
+
+
 def transform(df: pd.DataFrame, mapping: Mapping, passthrough_unmapped_values: bool = False) -> tuple[pd.DataFrame, Report]:
     report = Report(rows_in=len(df))
 
     mask = _matches_source(df, mapping)
+    _check_single_rater(df[mask])
     # Deduplicate only the task being transformed; rows from other tasks are copied through as read.
     df_source = df[mask].drop_duplicates(subset=DEDUP_KEYS, keep="last")
     df_other = df[~mask]
     report.passthrough_rows = len(df_other)
+    if mapping.writes_back_to_source():
+        _check_not_already_transformed(df_source, mapping)
 
     rows = []
     for record in group_records(df_source):
@@ -436,6 +474,16 @@ def transform(df: pd.DataFrame, mapping: Mapping, passthrough_unmapped_values: b
         for facet, value in ratings.items():
             rows.append({**base, "final_qc": final_qc, "facet": facet, "rating_value": value})
             report.blank_cells += int(_is_blank(value))
+
+    produced = [r["final_qc"] if r["facet"] == "" else r["rating_value"] for r in rows]
+    # Blank because source facets were missing (not because of majority ties or unrated input).
+    source_rated = not df_source[["rating_value", "final_qc"]].map(_is_blank).all().all()
+    all_blank = bool(produced) and all(_is_blank(v) for v in produced)
+    if all_blank and source_rated and report.missing_facets and not report.ties:
+        raise MappingError(
+            f"Every transformed rating for '{mapping.target_task}' is blank: the mapping's source facets were not found in "
+            "the input. Check the facet names (see the warnings with --dry-run); no output written."
+        )
 
     df_out = pd.concat([df_other, pd.DataFrame(rows, columns=OUTPUT_COLUMNS)], ignore_index=True)
     df_out = df_out[OUTPUT_COLUMNS].fillna("")
@@ -481,6 +529,9 @@ def main(argv=None) -> int:
         df_out, report = transform(df, mapping, args.passthrough_unmapped_values)
     except (MappingError, json.JSONDecodeError) as e:
         logger.error(str(e))
+        return 1
+    except (OSError, UnicodeDecodeError, pd.errors.EmptyDataError, pd.errors.ParserError) as e:
+        logger.error(f"Could not read input or mapping file: {e}")
         return 1
 
     warnings += report.warnings()

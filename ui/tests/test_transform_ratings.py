@@ -182,6 +182,44 @@ class TestTransform:
         assert other["final_qc"] == "PASS" and other["pipeline"] == "fsqc"
         assert report.records == 1 and report.passthrough_rows == 1
 
+    def test_several_raters_rejected(self, tmp_path):
+        r1, r2 = _multi("old", {"a": "PASS"}), _multi("old", {"a": "FAIL"})
+        r2[0]["rater_id"] = "r2"
+        with pytest.raises(tr.MappingError, match=r"several raters \['r1', 'r2'\]"):
+            tr.transform(pd.DataFrame(r1 + r2), _mapping(tmp_path, {}))
+
+    def test_other_raters_in_other_tasks_are_ignored(self, tmp_path):
+        other = _row("other", final_qc="PASS")
+        other["rater_id"] = "r2"
+        out, _ = tr.transform(pd.DataFrame(_multi("old", {"a": "PASS"}) + [other]), _mapping(tmp_path, {}))
+        assert _ratings(out) == {"a": "PASS"}
+
+    SPLIT = {"source": {"qc_task": "t"}, "target": {"qc_task": "t"}, "facets": {"one_to_many": {"Cingulate": ["L Cingulate", "R Cingulate"]}}}
+
+    def test_same_task_rerun_on_transformed_file_rejected(self, tmp_path):
+        mapping = _mapping(tmp_path, self.SPLIT)
+        once, _ = tr.transform(pd.DataFrame(_multi("t", {"Cingulate": "PASS"})), mapping)
+        assert _ratings(once, task="t") == {"L Cingulate": "PASS", "R Cingulate": "PASS"}
+        with pytest.raises(tr.MappingError, match="looks already transformed"):
+            tr.transform(once, mapping)
+
+    def test_shipped_sample_cannot_be_applied_twice(self):
+        mapping = tr.load_mapping(Path(__file__).resolve().parents[2] / "scripts" / "sample_qc_status_transform.json")
+        df = pd.DataFrame(_multi("FS_surface_workflow", {"Cingulate": "PASS", "Insula": "FAIL"}))
+        once, _ = tr.transform(df, mapping)
+        with pytest.raises(tr.MappingError, match="looks already transformed"):
+            tr.transform(once, mapping)
+
+    def test_all_blank_because_source_facets_missing_rejected(self, tmp_path):
+        mapping = _mapping(tmp_path, {"facets": {"one_to_one": {"x": "X"}}})
+        with pytest.raises(tr.MappingError, match="Every transformed rating for 'new' is blank"):
+            tr.transform(pd.DataFrame(_multi("old", {"a": "PASS"})), mapping)
+
+    def test_all_blank_from_unrated_input_is_allowed(self, tmp_path):
+        mapping = _mapping(tmp_path, {"facets": {"one_to_one": {"x": "X"}}})
+        out, _ = tr.transform(pd.DataFrame(_multi("old", {"x": ""})), mapping)
+        assert _ratings(out) == {"X": ""}
+
     def test_only_source_task_is_deduplicated(self, tmp_path):
         old_first = _multi("old", {"a": "FAIL"})
         old_last = _multi("old", {"a": "PASS"})
@@ -315,6 +353,20 @@ class TestMain:
         assert _ratings(df) == {"A": "PASS", "B": "PASS"}
         assert tr.main(args) == 1
         assert tr.main(args + ["--overwrite"]) == 0
+
+    @pytest.mark.parametrize("bad", ["missing_input", "empty_input", "missing_mapping"])
+    def test_unreadable_files_give_error_not_traceback(self, tmp_path, caplog, bad):
+        inp, mp = tmp_path / "in.tsv", tmp_path / "map.json"
+        pd.DataFrame([_row("old", final_qc="PASS")]).to_csv(inp, sep="\t", index=False)
+        mp.write_text(json.dumps({"source": {"qc_task": "old"}, "target": {"qc_task": "new"}}))
+        if bad == "missing_input":
+            inp = tmp_path / "absent.tsv"
+        elif bad == "empty_input":
+            inp.write_text("")
+        else:
+            mp = tmp_path / "absent.json"
+        assert tr.main(["--input", str(inp), "--mapping", str(mp), "--output", str(tmp_path / "o.tsv")]) == 1
+        assert "Could not read input or mapping file" in caplog.text
 
     def test_strict_fails_on_warnings(self, tmp_path):
         inp = tmp_path / "in.tsv"

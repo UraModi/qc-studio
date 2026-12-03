@@ -274,6 +274,9 @@ def main(argv=None) -> int:
     except (MappingError, json.JSONDecodeError) as e:
         logger.error(str(e))
         return 1
+    except (OSError, UnicodeDecodeError, pd.errors.EmptyDataError, pd.errors.ParserError) as e:
+        logger.error(f"Could not read input or mapping file: {e}")
+        return 1
 
     warnings = report.warnings()
     logger.info(f"Rows in: {report.rows_in}, matched: {report.rows_matched} (passed through: {report.passthrough_rows})")

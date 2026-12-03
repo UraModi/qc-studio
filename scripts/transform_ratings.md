@@ -79,10 +79,17 @@ Under `majority` and `any:`, if any source rating is blank, the result is blank.
 
 ### Output
 
-The output has the same 15 columns as the UI export. For `multi` targets, `final_qc` is recomputed from the new facet ratings, using the same logic as the UI:
+The output has the same 15 columns as the UI export. Any other column in the input, for example one added by hand, is not kept, for any task. For `multi` targets, `final_qc` is recomputed from the new facet ratings, using the same logic as the UI:
 - `All-Pass`, `All-Fail` or `All-Uncertain` (generally `All-<Value>`) when every facet has the same rating,
 - `Mixed` otherwise,
 - blank if any facet is blank.
+
+### Safety checks
+
+The script stops without writing output when:
+- **The source task has more than one rater.** A `qc_status` file holds one rater's ratings, and deduplication (below) does not look at `rater_id`, so a second rater's rows would be dropped. Split a combined file per rater first.
+- **A same-task mapping finds none of its source facets.** When source and target are the same task (and pipeline), the output of a first run is a valid input for a second one. If the mapping renames facets, the second run would drop the new names and blank every rating, so the file is treated as already transformed.
+- **Every transformed rating is blank because the source facets were missing.** This usually means the facet names in the mapping don't match the file. Ratings that are blank in the input, or blank because of a `majority` tie, don't trigger this.
 
 ### Timestamps, notes and rater metadata
 

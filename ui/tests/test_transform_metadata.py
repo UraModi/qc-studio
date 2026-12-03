@@ -242,6 +242,18 @@ class TestMain:
         assert tm.main(args) == 1
         assert tm.main(args + ["--overwrite"]) == 0
 
+    @pytest.mark.parametrize("bad", ["missing_input", "empty_input", "missing_mapping"])
+    def test_unreadable_files_give_error_not_traceback(self, tmp_path, files, caplog, bad):
+        inp, mp = files
+        if bad == "missing_input":
+            inp = tmp_path / "absent.tsv"
+        elif bad == "empty_input":
+            inp.write_text("")
+        else:
+            mp = tmp_path / "absent.json"
+        assert tm.main(["--input", str(inp), "--mapping", str(mp), "--output", str(tmp_path / "o.tsv")]) == 1
+        assert "Could not read input or mapping file" in caplog.text
+
     def test_dry_run_writes_nothing(self, tmp_path, files):
         inp, mp = files
         out = tmp_path / "out.tsv"
